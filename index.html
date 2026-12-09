@@ -53,7 +53,7 @@ const ls = {g: k => { try { return localStorage.getItem(k); } catch { return nul
             s: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
             d: k => { try { localStorage.removeItem(k); } catch {} }};
 let tt;
-function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => t.style.display = 'none', 3500); }
+function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => t.style.display = 'none', 7000); }
 
 const ERR = {INSUFFICIENT_STOCK:'الكمية المطلوبة غير متوفرة', PRODUCT_EXPIRED:'أحد المنتجات منتهي الصلاحية',
   PRODUCT_UNAVAILABLE:'أحد المنتجات غير متاح', PRESCRIPTION_REQUIRED:'هذا الدواء يحتاج وصفة طبية',
@@ -205,7 +205,7 @@ async function authDo(kind) {
   const email = $('#em').value.trim(), password = $('#pw').value;
   if (!email || password.length < 8) return toast('أدخل بريدًا صحيحًا وكلمة مرور 8 أحرف على الأقل');
   const { data, error } = kind === 'signup' ? await db.auth.signUp({ email, password }) : await db.auth.signInWithPassword({ email, password });
-  if (error) return toast(kind === 'signup' ? 'تعذر إنشاء الحساب' : 'البريد أو كلمة المرور غير صحيحة');
+  if (error) return toast((kind === 'signup' ? 'تعذر إنشاء الحساب: ' : 'تعذر الدخول: ') + error.message);
   if (!data.session) return toast('تحقق من بريدك لتأكيد الحساب ثم سجّل الدخول');
   ST.user = data.session.user; await loadCustomer(); route();
 }
