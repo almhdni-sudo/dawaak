@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="google" content="notranslate">
+<title>دواؤك اليمن</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--c:#0f766e;--bg:#f4f7f7;--tx:#14201f;--mu:#667573;--bd:#dbe3e2;--er:#b42318}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:72px}
+header{position:sticky;top:0;z-index:5;background:var(--c);color:#fff;padding:12px 14px;font-size:18px;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:#fff;border-top:1px solid var(--bd);display:flex}
+nav a{flex:1;text-align:center;padding:13px 4px;color:var(--mu);text-decoration:none;font-size:14px}
+nav a.on{color:var(--c);font-weight:700}
+main{max-width:720px;margin:auto;padding:12px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0}
+.mu{color:var(--mu);font-size:14px}.c{text-align:center}
+.tag{background:#fef3c7;color:#92400e;border-radius:8px;padding:2px 8px;font-size:12px}
+button{background:var(--c);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-family:inherit;cursor:pointer}
+button.sec{background:#e3eeed;color:var(--c)}button.dn{background:var(--er)}
+button:disabled{opacity:.5}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;font-size:16px;margin:4px 0 10px;background:#fff;font-family:inherit}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
+.chip{white-space:nowrap;background:#fff;color:var(--tx);border:1px solid var(--bd)}
+.chip.on{background:var(--c);color:#fff}
+#toast{position:fixed;top:58px;left:12px;right:12px;z-index:9;background:#14201f;color:#fff;border-radius:10px;padding:12px;text-align:center;display:none}
+</style>
+</head>
+<body>
+<header>دواؤك اليمن</header>
+<div id="toast"></div>
+<main id="v"></main>
+<nav>
+<a href="#/" data-r="">المتجر</a>
+<a href="#/cart" data-r="cart">السلة <span id="cb"></span></a>
+<a href="#/orders" data-r="orders">طلباتي</a>
+<a href="#/account" data-r="account">حسابي</a>
+</nav>
+<script>
+// ===== الإعداد: ضع بيانات مشروعك هنا (المفتاح العام فقط، لا تضع service_role أبدًا) =====
+const SUPABASE_URL = 'https://gleqevvwegejobomibgm.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_rBG8L35BlFNYW9ur70vPEQ_cVHXt4M0';
+// =====================================================================================
+
+const $ = s => document.querySelector(s);
+const V = $('#v');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n).toLocaleString('ar-EG') + ' ر.ي';
+const ls = {g: k => { try { return localStorage.getItem(k); } catch { return null; } },
+            s: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+            d: k => { try { localStorage.removeItem(k); } catch {} }};
+let tt;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => t.style.display = 'none', 3500); }
+
+const ERR = {INSUFFICIENT_STOCK:'الكمية المطلوبة غير متوفرة', PRODUCT_EXPIRED:'أحد المنتجات منتهي الصلاحية',
+  PRODUCT_UNAVAILABLE:'أحد المنتجات غير متاح', PRESCRIPTION_REQUIRED:'هذا الدواء يحتاج وصفة طبية',
+  ACCOUNT_NOT_ACTIVE:'الحساب غير مفعّل', ADDRESS_NOT_FOUND:'العنوان غير صحيح',
+  DELIVERY_ZONE_UNAVAILABLE:'منطقة التوصيل غير متاحة', ORDER_NOT_CANCELLABLE:'لا يمكن إلغاء الطلب في حالته الحالية'};
+function errMsg(e) {
+  const m = (e && e.message) || '';
+  if (m.includes('BELOW_MINIMUM_ORDER')) return 'الطلب أقل من الحد الأدنى للتوصيل: ' + fmt(m.split(': ')[1] || 0);
+  for (const k in ERR) if (m.includes(k)) return ERR[k];
+  return 'حدث خطأ، حاول مرة أخرى';
+}
+const SL = {new:'جديد', review:'قيد المراجعة', awaiting_customer:'بانتظار ردّك', confirmed:'مؤكد', preparing:'قيد التجهيز',
+  ready:'جاهز', out_for_delivery:'في الطريق', delivered:'تم التسليم', cancelled:'ملغي', failed:'فشل التوصيل', returned:'مُرجَع'};
+
+let db;
+const ST = {user:null, customer:null, cats:[], prods:[], cat:'', q:'', page:0, more:false, addrs:[], zones:[], mode:'login', cart:{}};
+try { ST.cart = JSON.parse(ls.g('dw_cart') || '{}'); } catch { ST.cart = {}; }
+
+const today = () => new Date().toISOString().slice(0, 10);
+const price = p => (p.sale_price_yer != null && p.sale_start <= today() && today() <= p.sale_end) ? p.sale_price_yer : p.price_yer;
+const avail = p => p.stock_quantity - p.reserved_quantity;
+function saveCart() {
+  ls.s('dw_cart', JSON.stringify(ST.cart)); ls.d('dw_key');
+  const n = Object.values(ST.cart).reduce((s, i) => s + i.qty, 0);
+  $('#cb').textContent = n ? '(' + n + ')' : '';
+}
+
+// ---------- المتجر ----------
+async function loadProducts(reset) {
+  if (reset) { ST.page = 0; ST.prods = []; }
+  const from = ST.page * 20;
+  let q = db.from('products')
+    .select('id,name_ar,strength,dosage_form,price_yer,sale_price_yer,sale_start,sale_end,stock_quantity,reserved_quantity,requires_prescription')
+    .order('name_ar').range(from, from + 20);
+  if (ST.cat) q = q.eq('category_id', ST.cat);
+  if (ST.q) q = q.ilike('name_ar', '%' + ST.q.replace(/[%_,()]/g, ' ') + '%');
+  const { data, error } = await q;
+  if (error) return toast('تعذر تحميل المنتجات');
+  ST.more = data.length > 20; ST.prods.push(...data.slice(0, 20)); ST.page++;
+}
+function pcard(p) {
+  const a = avail(p), pr = price(p);
+  const act = p.requires_prescription ? '<span class="mu">الطلب بالوصفة قريبًا</span>'
+    : a > 0 ? `<button data-add="${p.id}">أضف للسلة</button>` : '<span class="mu">غير متوفر</span>';
+  return `<div class="card"><div class="row"><b>${esc(p.name_ar)}</b>${p.requires_prescription ? '<span class="tag">بوصفة طبية</span>' : ''}</div>
+  <div class="mu">${esc([p.strength, p.dosage_form].filter(Boolean).join(' • '))}</div>
+  <div class="row"><div><b>${fmt(pr)}</b>${pr < p.price_yer ? ' <s class="mu">' + fmt(p.price_yer) + '</s>' : ''}</div>${act}</div></div>`;
+}
+function drawChips() {
+  $('#chips').innerHTML = `<button class="chip ${ST.cat ? '' : 'on'}" data-cat="">الكل</button>` +
+    ST.cats.map(c => `<button class="chip ${ST.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${esc(c.name_ar)}</button>`).join('');
+}
+function drawList() {
+  if (!$('#list')) return;
+  $('#list').innerHTML = ST.prods.map(pcard).join('') || '<p class="mu c">لا توجد منتجات</p>';
+  $('#more').innerHTML = ST.more ? '<button class="sec" data-more="1" style="width:100%">عرض المزيد</button>' : '';
+}
+async function catalog() {
+  V.innerHTML = `<input id="q" placeholder="ابحث عن دواء..." value="${esc(ST.q)}"><div class="chips" id="chips"></div><div id="list"></div><div id="more"></div>`;
+  if (!ST.cats.length) { const { data } = await db.from('categories').select('id,name_ar').order('display_order'); ST.cats = data || []; }
+  drawChips(); await loadProducts(true); drawList();
+}
+
+// ---------- السلة ----------
+function cart() {
+  const it = Object.entries(ST.cart);
+  if (!it.length) { V.innerHTML = '<p class="mu c">السلة فارغة</p>'; return; }
+  const sub = it.reduce((s, [, i]) => s + i.price * i.qty, 0);
+  V.innerHTML = it.map(([id, i]) => `<div class="card"><div class="row"><b>${esc(i.name)}</b><button class="sec" data-del="${id}">حذف</button></div>
+    <div class="row"><span>${fmt(i.price)}</span><span><button class="sec" data-dec="${id}">−</button> <b>${i.qty}</b> <button class="sec" data-inc="${id}">+</button></span></div></div>`).join('') +
+    `<div class="card row"><b>المجموع</b><b>${fmt(sub)}</b></div>
+    <p class="mu">رسوم التوصيل تُضاف في الخطوة التالية. الدفع عند الاستلام. السعر النهائي يؤكده الخادم عند إرسال الطلب.</p>
+    <button data-act="tocheckout" style="width:100%">متابعة الطلب</button>`;
+}
+async function checkout() {
+  if (!ST.user || !ST.customer) { location.hash = '#/account'; return toast('سجّل الدخول وأكمل بياناتك أولًا'); }
+  if (!Object.keys(ST.cart).length) { location.hash = '#/cart'; return; }
+  V.innerHTML = '<p class="mu c">جارٍ التحميل...</p>';
+  const [a, z] = await Promise.all([db.from('addresses').select('*').order('is_default', { ascending: false }),
+                                    db.from('delivery_zones').select('*').order('name')]);
+  ST.addrs = a.data || []; ST.zones = z.data || [];
+  if (!ST.zones.length) { V.innerHTML = '<p class="mu c">التوصيل غير متاح حاليًا</p>'; return; }
+  V.innerHTML = `<div class="card"><b>عنوان التوصيل</b>
+    <select id="addr">${ST.addrs.map(x => `<option value="${x.id}">${esc(x.label)} - ${esc(x.city)}، ${esc(x.district)}</option>`).join('')}<option value="new">+ عنوان جديد</option></select>
+    <div id="na">
+      <input id="g" placeholder="المحافظة"><input id="ci" placeholder="المدينة"><input id="di" placeholder="الحي"><input id="st" placeholder="الشارع / أقرب معلم"></div>
+    <b>منطقة التوصيل</b>
+    <select id="zone">${ST.zones.map(x => `<option value="${x.id}">${esc(x.name)} — توصيل ${fmt(x.delivery_fee_yer)}</option>`).join('')}</select>
+    <textarea id="notes" rows="2" placeholder="ملاحظات (اختياري)"></textarea></div>
+    <div class="card"><div class="row"><span>المنتجات</span><span id="s1"></span></div><div class="row"><span>التوصيل</span><span id="s2"></span></div>
+    <div class="row"><b>الإجمالي (دفع عند الاستلام)</b><b id="s3"></b></div><p class="mu" id="s4"></p></div>
+    <button data-act="place" style="width:100%">إرسال الطلب</button>`;
+  syncCheckout();
+}
+function syncCheckout() {
+  $('#na').style.display = $('#addr').value === 'new' ? 'block' : 'none';
+  const z = ST.zones.find(x => x.id === $('#zone').value);
+  const sub = Object.values(ST.cart).reduce((s, i) => s + i.price * i.qty, 0);
+  $('#s1').textContent = fmt(sub); $('#s2').textContent = fmt(z.delivery_fee_yer); $('#s3').textContent = fmt(sub + z.delivery_fee_yer);
+  $('#s4').textContent = z.minimum_order_yer > 0 ? 'الحد الأدنى للطلب في هذه المنطقة: ' + fmt(z.minimum_order_yer) : '';
+}
+async function placeOrder(btn) {
+  btn.disabled = true;
+  try {
+    let addr = $('#addr').value;
+    if (addr === 'new') {
+      const v = k => $('#' + k).value.trim();
+      if (!v('g') || !v('ci') || !v('di') || !v('st')) return toast('أكمل بيانات العنوان');
+      const { data, error } = await db.from('addresses').insert({ customer_id: ST.customer.id, label: 'المنزل', governorate: v('g'), city: v('ci'), district: v('di'), street: v('st'), is_default: !ST.addrs.length }).select('id').single();
+      if (error) return toast('تعذر حفظ العنوان');
+      addr = data.id;
+    }
+    let key = ls.g('dw_key'); if (!key) { key = 'web-' + crypto.randomUUID(); ls.s('dw_key', key); }
+    const items = Object.entries(ST.cart).map(([id, i]) => ({ product_id: id, quantity: i.qty }));
+    const { error } = await db.rpc('place_order', { p_items: items, p_address_id: addr, p_delivery_zone_id: $('#zone').value,
+      p_idempotency_key: key, p_customer_notes: $('#notes').value.trim() || null });
+    if (error) return toast(errMsg(error));
+    ST.cart = {}; saveCart(); toast('تم إرسال طلبك بنجاح'); location.hash = '#/orders';
+  } finally { btn.disabled = false; }
+}
+
+// ---------- الطلبات والحساب ----------
+async function orders() {
+  if (!ST.user) { V.innerHTML = '<p class="mu c">سجّل الدخول لعرض طلباتك</p>'; return; }
+  V.innerHTML = '<p class="mu c">جارٍ التحميل...</p>';
+  const { data, error } = await db.from('orders').select('id,order_number,order_status,total_yer,created_at,order_items(product_name_snapshot,quantity)').order('created_at', { ascending: false }).limit(30);
+  if (error) { V.innerHTML = '<p class="mu c">تعذر تحميل الطلبات</p>'; return; }
+  V.innerHTML = data.map(o => `<div class="card"><div class="row"><b>${esc(o.order_number)}</b><span class="tag">${SL[o.order_status] || esc(o.order_status)}</span></div>
+    <div class="mu">${o.order_items.map(i => esc(i.product_name_snapshot) + ' ×' + i.quantity).join('، ')}</div>
+    <div class="row"><b>${fmt(o.total_yer)}</b><span class="mu">${new Date(o.created_at).toLocaleDateString('ar-EG')}</span></div>
+    ${['new', 'review', 'awaiting_customer'].includes(o.order_status) ? `<button class="dn" data-cancel="${o.id}">إلغاء الطلب</button>` : ''}</div>`).join('') || '<p class="mu c">لا توجد طلبات بعد</p>';
+}
+function account() {
+  if (!ST.user) {
+    const su = ST.mode === 'signup';
+    V.innerHTML = `<div class="card"><b>${su ? 'إنشاء حساب' : 'تسجيل الدخول'}</b><input id="em" type="email" placeholder="البريد الإلكتروني" autocomplete="email">
+      <input id="pw" type="password" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="${su ? 'new-password' : 'current-password'}">
+      <button data-act="${su ? 'signup' : 'login'}" style="width:100%">${su ? 'إنشاء الحساب' : 'دخول'}</button></div>
+      <button class="sec" data-act="mode" style="width:100%">${su ? 'لدي حساب' : 'ليس لدي حساب'}</button>`;
+  } else if (!ST.customer) {
+    V.innerHTML = `<div class="card"><b>أكمل بياناتك</b><input id="fn" placeholder="الاسم الكامل"><input id="ph" type="tel" placeholder="رقم الهاتف مثل 771234567">
+      <button data-act="profile" style="width:100%">حفظ</button></div>`;
+  } else {
+    V.innerHTML = `<div class="card"><b>${esc(ST.customer.full_name)}</b><div class="mu">${esc(ST.customer.phone)}</div><div class="mu">${esc(ST.user.email)}</div></div>
+      <button class="sec" data-act="logout" style="width:100%">تسجيل الخروج</button>`;
+  }
+}
+async function authDo(kind) {
+  const email = $('#em').value.trim(), password = $('#pw').value;
+  if (!email || password.length < 8) return toast('أدخل بريدًا صحيحًا وكلمة مرور 8 أحرف على الأقل');
+  const { data, error } = kind === 'signup' ? await db.auth.signUp({ email, password }) : await db.auth.signInWithPassword({ email, password });
+  if (error) return toast(kind === 'signup' ? 'تعذر إنشاء الحساب' : 'البريد أو كلمة المرور غير صحيحة');
+  if (!data.session) return toast('تحقق من بريدك لتأكيد الحساب ثم سجّل الدخول');
+  ST.user = data.session.user; await loadCustomer(); route();
+}
+async function loadCustomer() {
+  const { data } = await db.from('customers').select('*').eq('auth_user_id', ST.user.id).maybeSingle();
+  ST.customer = data;
+}
+async function saveProfile() {
+  const full_name = $('#fn').value.trim(), phone = $('#ph').value.trim();
+  if (full_name.length < 3) return toast('أدخل الاسم الكامل');
+  if (!/^(\+?967)?7[0-9]{8}$/.test(phone)) return toast('رقم الهاتف غير صحيح');
+  const { error } = await db.from('customers').insert({ auth_user_id: ST.user.id, full_name, phone });
+  if (error) return toast('تعذر حفظ البيانات');
+  await loadCustomer(); route();
+}
+
+// ---------- التوجيه والأحداث ----------
+const R = { '': catalog, cart, checkout, orders, account };
+function route() {
+  const h = location.hash.replace(/^#\/?/, '');
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.r === h));
+  (R[h] || catalog)(); window.scrollTo(0, 0);
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, c = ST.cart;
+  if (d.add) { const p = ST.prods.find(x => x.id === d.add); if (!p) return;
+    const cur = c[p.id] || { name: p.name_ar, price: price(p), qty: 0, max: avail(p) };
+    cur.qty = Math.min(cur.qty + 1, avail(p)); cur.max = avail(p); c[p.id] = cur; saveCart(); toast('أُضيف إلى السلة'); }
+  else if (d.inc) { if (c[d.inc].qty < c[d.inc].max) c[d.inc].qty++; saveCart(); cart(); }
+  else if (d.dec) { if (--c[d.dec].qty < 1) delete c[d.dec]; saveCart(); cart(); }
+  else if (d.del) { delete c[d.del]; saveCart(); cart(); }
+  else if (d.cat !== undefined) { ST.cat = d.cat; drawChips(); await loadProducts(true); drawList(); }
+  else if (d.more) { await loadProducts(false); drawList(); }
+  else if (d.cancel) { b.disabled = true; const { error } = await db.rpc('cancel_my_order', { p_order_id: d.cancel });
+    toast(error ? errMsg(error) : 'تم إلغاء الطلب'); orders(); }
+  else if (d.act === 'tocheckout') location.hash = '#/checkout';
+  else if (d.act === 'place') placeOrder(b);
+  else if (d.act === 'mode') { ST.mode = ST.mode === 'login' ? 'signup' : 'login'; account(); }
+  else if (d.act === 'login' || d.act === 'signup') authDo(d.act);
+  else if (d.act === 'profile') saveProfile();
+  else if (d.act === 'logout') { await db.auth.signOut(); ST.user = ST.customer = null; route(); }
+});
+let qt;
+document.addEventListener('input', e => {
+  if (e.target.id !== 'q') return;
+  clearTimeout(qt); qt = setTimeout(async () => { ST.q = e.target.value.trim(); await loadProducts(true); drawList(); }, 350);
+});
+document.addEventListener('change', e => { if (e.target.id === 'addr' || e.target.id === 'zone') syncCheckout(); });
+window.addEventListener('hashchange', route);
+
+(async function boot() {
+  if (!window.supabase || SUPABASE_URL.startsWith('PASTE')) {
+    V.innerHTML = '<p class="mu c">لم يكتمل الإعداد: ضع رابط المشروع والمفتاح العام في أعلى ملف index.html</p>'; return;
+  }
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const { data } = await db.auth.getSession();
+  ST.user = data.session ? data.session.user : null;
+  if (ST.user) await loadCustomer();
+  const n = Object.values(ST.cart).reduce((t, i) => t + i.qty, 0); $('#cb').textContent = n ? '(' + n + ')' : '';
+  route();
+})();
+</script>
+</body>
+</html>
