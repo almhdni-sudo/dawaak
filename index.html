@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1">
 <meta name="google" content="notranslate">
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light only">
@@ -63,6 +63,11 @@ button{background:var(--grad);color:var(--n);font-weight:700}button.sec{backgrou
 .t0{background:linear-gradient(135deg,#dff7a0,#fbe58a)}.t1{background:linear-gradient(135deg,#fbe58a,#a9ecfb)}.t2{background:linear-gradient(135deg,#a9ecfb,#d3f08a)}
 .ct.on{box-shadow:0 0 0 3px var(--n)}.ct{min-height:158px}.ct img{position:absolute;bottom:8px;left:8px;width:92px;height:92px;object-fit:cover;border-radius:16px;box-shadow:0 2px 8px rgba(11,60,106,.22)}
 :root{color-scheme:light}html{background:#f6f9fb}
+
+body{overflow-x:hidden}
+header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:10px 12px 13px}header img{height:42px}.bw{gap:5px}.bn{gap:5px}.bn b{font-size:28px}.bn i{font-size:17px}
+.hu .gr{display:none}.av svg{width:22px;height:22px;fill:none;stroke:var(--n);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:430px){.hu .gr{display:inline}}
 </style>
 </head>
 <body>
@@ -138,7 +143,9 @@ const SLIDES = [['أدويتك تصلك إلى بابك', 'اطلب مباشرة
   ['الدفع عند الاستلام', 'اطلب الآن وادفع عند وصول طلبك', 'سلتي', 'data-go="cart"']];
 function drawHead() {
   const n = ST.customer ? ST.customer.full_name.trim().split(/\s+/)[0] : '';
-  $('#hu').innerHTML = ST.user ? `<a class="av" href="#/account">${esc((n || '؟').charAt(0))}</a><a href="#/account">مرحبًا،<br><b>${esc(n)}</b></a>` : '<a href="#/account"><b>تسجيل الدخول</b></a>';
+  $('#hu').innerHTML = ST.user
+    ? `<a class="av" href="#/account">${esc((n || '؟').charAt(0))}</a><a class="gr" href="#/account">مرحبًا،<br><b>${esc(n)}</b></a>`
+    : '<a class="av" href="#/account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></a>';
 }
 function pcard(p) {
   const a = avail(p), pr = price(p), t = TN[(p.id.charCodeAt(0) + p.id.charCodeAt(1)) % 3];
