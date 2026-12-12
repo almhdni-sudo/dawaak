@@ -68,6 +68,11 @@ body{overflow-x:hidden}
 header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:10px 12px 13px}header img{height:42px}.bw{gap:5px}.bn{gap:5px}.bn b{font-size:28px}.bn i{font-size:17px}
 .hu .gr{display:none}.av svg{width:22px;height:22px;fill:none;stroke:var(--n);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:430px){.hu .gr{display:inline}}
+
+.ct{aspect-ratio:1/1;min-height:0;padding:0;overflow:hidden}
+.ct img{position:absolute;inset:0;width:100%;height:100%;border-radius:0;box-shadow:none;object-fit:cover}
+.ct.hi::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(255,255,255,.95) 0,rgba(255,255,255,.8) 32%,rgba(255,255,255,0) 64%)}
+.ct b{position:relative;z-index:2;display:block;padding:14px 14px 0;max-width:100%;color:#0a2f57;font-size:18px;font-weight:800;text-shadow:0 0 8px rgba(255,255,255,.9)}
 </style>
 </head>
 <body>
@@ -160,7 +165,7 @@ const ICON = {"الأدوية والعلاجات": "rx", "الفيتامينات
 const KEY = {"rx": "medicines", "vit": "vitamins", "skin": "skin", "hair": "hair", "baby": "baby", "care": "personal", "makeup": "makeup", "devices": "devices", "men": "men", "women": "women"};
 function drawChips() {
   $('#chips').innerHTML = ST.cats.map((c, i) =>
-    `<button class="ct t${i % 3}${ST.cat === c.id ? ' on' : ''}" data-cat="${c.id}"><b>${esc(c.name_ar)}</b><img class="ti" data-k="${ICON[c.name_ar] || 'rx'}" src="icons/${KEY[ICON[c.name_ar]] || 'medicines'}.webp" alt=""></button>`).join('');
+    `<button class="ct hi t${i % 3}${ST.cat === c.id ? ' on' : ''}" data-cat="${c.id}"><b>${esc(c.name_ar)}</b><img class="ti" data-k="${ICON[c.name_ar] || 'rx'}" src="icons/${KEY[ICON[c.name_ar]] || 'medicines'}.webp" alt=""></button>`).join('');
 }
 function drawList() {
   if (!$('#list')) return;
@@ -376,7 +381,7 @@ document.addEventListener('click', async e => {
   else if (d.act === 'profile') saveProfile();
   else if (d.act === 'logout') { await db.auth.signOut(); ST.user = ST.customer = null; route(); }
 });
-document.addEventListener('error', e => { const t = e.target; if (t.classList && t.classList.contains('ti')) t.outerHTML = ART[t.dataset.k] || ART.rx; }, true);
+document.addEventListener('error', e => { const t = e.target; if (t.classList && t.classList.contains('ti')) { t.parentNode.classList.remove('hi'); t.outerHTML = ART[t.dataset.k] || ART.rx; } }, true);
 let qt;
 document.addEventListener('input', e => {
   if (e.target.id !== 'q') return;
