@@ -53,7 +53,7 @@ const BAD = ['cancelled', 'failed', 'returned'];
 const ACTIVE = ['new', 'review', 'awaiting_customer', 'confirmed', 'preparing', 'ready', 'out_for_delivery'];
 
 let db;
-const ST = { user: null, staff: null, tab: 'orders', filter: 'active', q: '', cats: [], showAdd: false };
+const ST = { user: null, staff: null, tab: 'orders', filter: 'active', q: '', cats: [], showAdd: false, showZone: false };
 const canRx = () => ['system_admin', 'pharmacist'].includes(ST.staff.role);
 const canProducts = () => ['system_admin', 'store_manager'].includes(ST.staff.role);
 
@@ -71,8 +71,9 @@ function render() {
   } else {
     V.innerHTML = `<p class="mu">مرحبًا ${esc(ST.staff.name)}</p><div class="tabs"><button data-tab="orders" class="${ST.tab === 'orders' ? 'on' : 'sec'}">الطلبات</button>
       ${canProducts() ? `<button data-tab="products" class="${ST.tab === 'products' ? 'on' : 'sec'}">المنتجات</button>` : ''}
-      ${canRx() ? `<button data-tab="rx" class="${ST.tab === 'rx' ? 'on' : 'sec'}">الوصفات</button>` : ''}</div><div id="c"></div>`;
-    (ST.tab === 'products' && canProducts() ? products : ST.tab === 'rx' && canRx() ? rxList : orders)();
+      ${canRx() ? `<button data-tab="rx" class="${ST.tab === 'rx' ? 'on' : 'sec'}">الوصفات</button>` : ''}
+      ${canProducts() ? `<button data-tab="zones" class="${ST.tab === 'zones' ? 'on' : 'sec'}">التوصيل</button>` : ''}</div><div id="c"></div>`;
+    (ST.tab === 'zones' && canProducts() ? zones : ST.tab === 'products' && canProducts() ? products : ST.tab === 'rx' && canRx() ? rxList : orders)();
   }
 }
 
@@ -121,7 +122,7 @@ function drawAdd() {
     <button data-act="save" style="width:100%">حفظ المنتج</button></div>`;
 }
 async function list() {
-  let q = db.from('products').select('id,name_ar,price_yer,stock_quantity,reserved_quantity,requires_prescription,is_active,expiry_date').order('name_ar').limit(100);
+  let q = db.from('products').select('id,name_ar,price_yer,sale_price_yer,sale_end,stock_quantity,reserved_quantity,requires_prescription,is_active,expiry_date').order('name_ar').limit(100);
   if (ST.q) q = q.ilike('name_ar', '%' + ST.q.replace(/[%_,()]/g, ' ') + '%');
   const { data, error } = await q;
   if (error) { $('#l').innerHTML = '<p class="mu c">تعذر التحميل: ' + esc(error.message) + '</p>'; return; }
@@ -129,8 +130,10 @@ async function list() {
     <span>${p.requires_prescription ? '<span class="tag">وصفة</span> ' : ''}${p.is_active ? '' : '<span class="tag off">معطّل</span>'}</span></div>
     <div class="row"><span>السعر: <b>${fmt(p.price_yer)}</b></span><span>المخزون: <b>${p.stock_quantity}</b> (محجوز ${p.reserved_quantity})</span></div>
     ${p.expiry_date ? `<div class="mu">الانتهاء: ${esc(p.expiry_date)}</div>` : ''}
+    ${p.sale_price_yer != null ? `<div><span class="tag">عرض ${fmt(p.sale_price_yer)} حتى ${esc(p.sale_end)}</span></div>` : ''}
     <div class="row"><button class="sec" data-price="${p.id}" data-v="${p.price_yer}">السعر</button>
     <button class="sec" data-stock="${p.id}">المخزون ±</button>
+    <button class="sec" data-sale="${p.id}" data-base="${p.price_yer}" data-has="${p.sale_price_yer != null ? 1 : 0}">${p.sale_price_yer != null ? 'إلغاء العرض' : 'عمل عرض'}</button>
     <button class="${p.is_active ? 'dn' : ''}" data-tog="${p.id}" data-on="${p.is_active}">${p.is_active ? 'تعطيل' : 'تفعيل'}</button></div></div>`).join('') || '<p class="mu c">لا توجد منتجات</p>';
 }
 async function addProduct() {
@@ -183,6 +186,35 @@ async function rxStatus(id, st) {
   toast(error ? 'تعذر الحفظ: ' + error.message : 'تم'); rxList();
 }
 
+// ---------- مناطق التوصيل ----------
+async function zones() {
+  $('#c').innerHTML = '<p class="mu c">جارٍ التحميل...</p>';
+  const { data, error } = await db.from('delivery_zones').select('*').order('governorate').order('name');
+  if (error) { $('#c').innerHTML = '<p class="mu c">تعذر التحميل: ' + esc(error.message) + '</p>'; return; }
+  $('#c').innerHTML = `<div class="row"><b>مناطق التوصيل</b><button data-act="zadd">+ منطقة</button></div><div id="zf"></div>` + data.map(z => `<div class="card">
+    <div class="row"><b>${esc(z.name)}</b>${z.is_active ? '' : '<span class="tag off">معطّلة</span>'}</div>
+    <div class="mu">${esc([z.governorate, z.city, z.district].filter(Boolean).join('، '))}</div>
+    <div class="row"><span>الرسوم: <b>${fmt(z.delivery_fee_yer)}</b></span><span>الحد الأدنى: <b>${fmt(z.minimum_order_yer)}</b></span></div>
+    ${z.estimated_delivery ? `<div class="mu">مدة التوصيل: ${esc(z.estimated_delivery)}</div>` : ''}
+    <div class="row"><button class="sec" data-ze="${z.id}" data-f="${z.delivery_fee_yer}" data-m="${z.minimum_order_yer}" data-t="${esc(z.estimated_delivery || '')}">تعديل</button>
+    <button class="${z.is_active ? 'dn' : ''}" data-zt="${z.id}" data-on="${z.is_active}">${z.is_active ? 'تعطيل' : 'تفعيل'}</button></div></div>`).join('') || '<p class="mu c">لا توجد مناطق</p>';
+  if (ST.showZone) drawZoneForm();
+}
+function drawZoneForm() {
+  $('#zf').innerHTML = `<div class="card"><b>منطقة جديدة</b><input id="zn" placeholder="اسم المنطقة (مثل: صنعاء - الأمانة)"><input id="zg" placeholder="المحافظة"><input id="zc" placeholder="المدينة (اختياري)">
+    <input id="zfe" type="number" inputmode="numeric" placeholder="رسوم التوصيل بالريال"><input id="zm" type="number" inputmode="numeric" placeholder="الحد الأدنى للطلب بالريال (0 بدون حد)">
+    <input id="zt" placeholder="مدة التوصيل (مثل: خلال 24 ساعة)"><button data-act="zsave" style="width:100%">حفظ المنطقة</button></div>`;
+}
+async function saveZone() {
+  const v = id => $('#' + id).value.trim();
+  const fee = parseInt(v('zfe'), 10), min = parseInt(v('zm') || '0', 10);
+  if (v('zn').length < 2 || v('zg').length < 2 || !(fee >= 0) || !(min >= 0)) return toast('أكمل الاسم والمحافظة والرسوم بشكل صحيح');
+  const { error } = await db.from('delivery_zones').insert({ name: v('zn'), governorate: v('zg'), city: v('zc') || null,
+    delivery_fee_yer: fee, minimum_order_yer: min, estimated_delivery: v('zt') || null });
+  if (error) return toast('تعذر الحفظ: ' + error.message);
+  ST.showZone = false; toast('تمت إضافة المنطقة'); zones();
+}
+
 // ---------- الأحداث ----------
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -208,6 +240,33 @@ document.addEventListener('click', async e => {
     const { error } = await db.from('prescription_items').delete().eq('id', d.ri);
     toast(error ? 'تعذر الحذف: ' + error.message : 'تم الحذف'); rxList();
   } else if (d.sx) rxStatus(d.sx, d.s);
+  else if (d.act === 'zadd') { ST.showZone = !ST.showZone; ST.showZone ? drawZoneForm() : $('#zf').innerHTML = ''; }
+  else if (d.act === 'zsave') { b.disabled = true; await saveZone(); b.disabled = false; }
+  else if (d.ze) {
+    const fee = prompt('رسوم التوصيل بالريال', d.f); if (fee === null) return;
+    const min = prompt('الحد الأدنى للطلب بالريال (0 بدون حد)', d.m); if (min === null) return;
+    const eta = prompt('مدة التوصيل', d.t); if (eta === null) return;
+    const f = parseInt(fee, 10), m = parseInt(min, 10); if (!(f >= 0) || !(m >= 0)) return toast('أرقام غير صحيحة');
+    const { error } = await db.from('delivery_zones').update({ delivery_fee_yer: f, minimum_order_yer: m, estimated_delivery: eta.trim() || null }).eq('id', d.ze);
+    toast(error ? 'تعذر التعديل: ' + error.message : 'تم التعديل'); zones();
+  } else if (d.zt) {
+    const { error } = await db.from('delivery_zones').update({ is_active: d.on !== 'true' }).eq('id', d.zt);
+    toast(error ? 'تعذر التعديل: ' + error.message : 'تم'); zones();
+  }
+  else if (d.sale) {
+    if (d.has === '1') {
+      if (!confirm('إلغاء العرض الحالي لهذا المنتج؟')) return;
+      const { error } = await db.from('products').update({ sale_price_yer: null, sale_start: null, sale_end: null }).eq('id', d.sale);
+      toast(error ? 'تعذر الإلغاء: ' + error.message : 'تم إلغاء العرض'); return list();
+    }
+    const a1 = prompt('سعر العرض بالريال (يجب أن يكون أقل من ' + d.base + ')'); if (a1 === null) return;
+    const sp = parseInt(a1, 10); if (!(sp >= 0) || sp >= parseInt(d.base, 10)) return toast('سعر العرض يجب أن يكون أقل من السعر الأصلي');
+    const a2 = prompt('مدة العرض بالأيام', '7'); if (a2 === null) return;
+    const days = parseInt(a2, 10); if (!(days > 0)) return toast('مدة غير صحيحة');
+    const f = x => x.toISOString().slice(0, 10);
+    const { error } = await db.from('products').update({ sale_price_yer: sp, sale_start: f(new Date()), sale_end: f(new Date(Date.now() + days * 864e5)) }).eq('id', d.sale);
+    toast(error ? 'تعذر الحفظ: ' + error.message : 'تم تفعيل العرض'); list();
+  }
   else if (d.price) {
     const n = prompt('السعر الجديد بالريال', d.v); if (n === null) return;
     const price = parseInt(n, 10); if (!(price >= 0)) return toast('سعر غير صحيح');
