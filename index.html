@@ -73,6 +73,10 @@ header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:10px 12px 
 .ct img{position:absolute;inset:0;width:100%;height:100%;border-radius:0;box-shadow:none;object-fit:cover}
 .ct.hi::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(255,255,255,.95) 0,rgba(255,255,255,.8) 32%,rgba(255,255,255,0) 64%)}
 .ct b{position:relative;z-index:2;display:block;padding:14px 14px 0;max-width:100%;color:#0a2f57;font-size:18px;font-weight:800;text-shadow:0 0 8px rgba(255,255,255,.9)}
+
+.off{position:absolute;top:8px;left:8px;background:var(--y);color:var(--n);font-weight:800;border-radius:8px;padding:2px 8px;font-size:13px}
+.os{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.os .pc{flex:0 0 156px}.sh.row{display:flex;justify-content:space-between;align-items:center}.sh .sec{padding:6px 12px;font-size:13px}
+nav a{font-size:11.5px}
 </style>
 </head>
 <body>
@@ -83,6 +87,7 @@ header{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:10px 12px 
 <a href="#/account" data-r="account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>حسابي</span></a>
 <a href="#/orders" data-r="orders"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h4"/></svg><span>طلباتي</span></a>
 <a href="#/" data-r=""><svg viewBox="0 0 24 24"><path d="M3 10l1.5-5h15L21 10M4 10v10h16V10M9 20v-6h6v6"/></svg><span>الرئيسية</span></a>
+<a href="#/offers" data-r="offers"><svg viewBox="0 0 24 24"><path d="M3 12l9-9h9v9l-9 9z"/><circle cx="16.5" cy="7.5" r="1.2"/></svg><span>العروض</span></a>
 <a href="#/rx" data-r="rx"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v4h4M12 11v6M9 14h6"/></svg><span>وصفتي</span></a>
 <a href="#/cart" data-r="cart"><svg viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12h11l2-8H6"/></svg><i id="cb"></i><span>السلة</span></a>
 </nav>
@@ -144,6 +149,7 @@ async function loadProducts(reset) {
 const CAP = '<svg viewBox="0 0 24 24"><path d="M10.5 3.5a5 5 0 017 7l-7 7a5 5 0 01-7-7zM8.5 8.5l7 7"/></svg>';
 const TN = ['#e9f6cc', '#fdf0c4', '#d3f1fb'];
 const SLIDES = [['أدويتك تصلك إلى بابك', 'اطلب مباشرة من المتجر بكل سهولة', 'تصفح الأدوية', 'data-sc="1"'],
+  ['عروض وخصومات', 'اكتشف أسعارًا مخفّضة على منتجاتنا', 'شاهد العروض', 'data-go="offers"'],
   ['عندك وصفة طبية؟', 'ارفعها ليراجعها الصيدلي ويرسل لك العرض', 'ارفع وصفتك', 'data-go="rx"'],
   ['الدفع عند الاستلام', 'اطلب الآن وادفع عند وصول طلبك', 'سلتي', 'data-go="cart"']];
 function drawHead() {
@@ -156,7 +162,7 @@ function pcard(p) {
   const a = avail(p), pr = price(p), t = TN[(p.id.charCodeAt(0) + p.id.charCodeAt(1)) % 3];
   const act = p.requires_prescription ? '<button class="sec" data-go="rx">ارفع الوصفة</button>'
     : a > 0 ? `<button data-add="${p.id}">أضف للسلة</button>` : '<span class="mu c">غير متوفر</span>';
-  return `<div class="pc"><div class="pi" style="background:${t}">${CAP}${p.requires_prescription ? '<span class="tag">بوصفة</span>' : ''}</div><div class="pb"><b>${esc(p.name_ar)}</b>
+  return `<div class="pc"><div class="pi" style="background:${t}">${CAP}${p.requires_prescription ? '<span class="tag">بوصفة</span>' : ''}${pr < p.price_yer ? '<span class="off">-' + Math.round(100 * (1 - pr / p.price_yer)) + '%</span>' : ''}</div><div class="pb"><b>${esc(p.name_ar)}</b>
   <div class="mu">${esc([p.strength, p.dosage_form].filter(Boolean).join(' • ')) || '&nbsp;'}</div>
   <div class="pr">${fmt(pr)}${pr < p.price_yer ? ' <s class="mu">' + fmt(p.price_yer) + '</s>' : ''}</div>${act}</div></div>`;
 }
@@ -174,17 +180,36 @@ function drawList() {
   $('#more').innerHTML = ST.more ? '<button class="sec" data-more="1" style="width:100%">عرض المزيد</button>' : '';
 }
 async function catalog() {
-  V.innerHTML = `<div class="sl" id="sl">${SLIDES.map((x, i) => `<div class="sd s${i}"><b>${x[0]}</b><p>${x[1]}</p><button ${x[3]}>${x[2]}</button></div>`).join('')}</div>
-    <div class="dots" id="dt"><i class="on"></i><i></i><i></i></div>
+  V.innerHTML = `<div class="sl" id="sl">${SLIDES.map((x, i) => `<div class="sd s${i % 3}"><b>${x[0]}</b><p>${x[1]}</p><button ${x[3]}>${x[2]}</button></div>`).join('')}</div>
+    <div class="dots" id="dt">${SLIDES.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
     <input id="q" class="sr" placeholder="ما الذي تبحث عنه؟" value="${esc(ST.q)}">
-    <div class="sh"><b>الأقسام</b></div><div class="cs" id="chips"></div>
+    <div id="offs"></div><div class="sh"><b>الأقسام</b></div><div class="cs" id="chips"></div>
     <div class="sh"><b id="lt">كل المنتجات</b></div><div id="list"></div><div id="more"></div>`;
   $('#sl').addEventListener('scroll', e => {
     const el = e.target, i = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
     document.querySelectorAll('#dt i').forEach((d, k) => d.classList.toggle('on', k === i));
   }, { passive: true });
   if (!ST.cats.length) { const { data } = await db.from('categories').select('id,name_ar').eq('is_active', true).order('display_order'); ST.cats = data || []; }
-  drawChips(); await loadProducts(true); drawList();
+  drawOffers(); drawChips(); await loadProducts(true); drawList();
+}
+
+// ---------- العروض ----------
+async function loadOffers(limit) {
+  const t = today();
+  const { data } = await db.from('products')
+    .select('id,name_ar,strength,dosage_form,price_yer,sale_price_yer,sale_start,sale_end,stock_quantity,reserved_quantity,requires_prescription')
+    .not('sale_price_yer', 'is', null).lte('sale_start', t).gte('sale_end', t).limit(limit);
+  ST.offs = (data || []).sort((a, b) => price(a) / a.price_yer - price(b) / b.price_yer);
+  return ST.offs;
+}
+async function drawOffers() {
+  const o = await loadOffers(10), box = $('#offs'); if (!box) return;
+  box.innerHTML = o.length ? `<div class="sh row"><b>العروض</b><button class="sec" data-go="offers">عرض الكل</button></div><div class="os">${o.map(pcard).join('')}</div>` : '';
+}
+async function offers() {
+  V.innerHTML = '<div class="sh"><b>العروض</b></div><div id="list"><p class="mu c">جارٍ التحميل...</p></div>';
+  const o = await loadOffers(60);
+  if ($('#list')) $('#list').innerHTML = o.map(pcard).join('') || '<p class="mu c">لا توجد عروض حاليًا، تابعنا قريبًا</p>';
 }
 
 // ---------- السلة ----------
@@ -209,20 +234,28 @@ async function checkout() {
   V.innerHTML = `<div class="card"><b>عنوان التوصيل</b>
     <select id="addr">${ST.addrs.map(x => `<option value="${x.id}">${esc(x.label)} - ${esc(x.city)}، ${esc(x.district)}</option>`).join('')}<option value="new">+ عنوان جديد</option></select>
     <div id="na">
-      <input id="g" placeholder="المحافظة"><input id="ci" placeholder="المدينة"><input id="di" placeholder="الحي"><input id="st" placeholder="الشارع / أقرب معلم"></div>
+      <select id="g">${[...new Set(ST.zones.map(z => z.governorate))].map(g => `<option>${esc(g)}</option>`).join('')}</select><input id="ci" placeholder="المدينة"><input id="di" placeholder="الحي"><input id="st" placeholder="الشارع / أقرب معلم"></div>
     <b>منطقة التوصيل</b>
-    <select id="zone">${ST.zones.map(x => `<option value="${x.id}">${esc(x.name)} — توصيل ${fmt(x.delivery_fee_yer)}</option>`).join('')}</select>
+    <select id="zone"></select>
     <textarea id="notes" rows="2" placeholder="ملاحظات (اختياري)"></textarea></div>
     <div class="card"><div class="row"><span>المنتجات</span><span id="s1"></span></div><div class="row"><span>التوصيل</span><span id="s2"></span></div>
     <div class="row"><b>الإجمالي (دفع عند الاستلام)</b><b id="s3"></b></div><p class="mu" id="s4"></p></div>
     <button data-act="place" style="width:100%">إرسال الطلب</button>`;
-  syncCheckout();
+  fillZones(); syncCheckout();
+}
+function fillZones() {
+  const a = $('#addr').value, gv = a === 'new' ? $('#g').value : (ST.addrs.find(x => x.id === a) || {}).governorate;
+  $('#zone').innerHTML = ST.zones.filter(z => z.governorate === gv).map(x =>
+    `<option value="${x.id}">${esc(x.name)} — توصيل ${fmt(x.delivery_fee_yer)}${x.estimated_delivery ? ' • ' + esc(x.estimated_delivery) : ''}</option>`).join('');
 }
 function syncCheckout() {
   $('#na').style.display = $('#addr').value === 'new' ? 'block' : 'none';
-  const z = ST.zones.find(x => x.id === $('#zone').value);
+  const z = ST.zones.find(x => x.id === $('#zone').value), btn = document.querySelector('[data-act="place"]');
   const sub = Object.values(ST.cart).reduce((s, i) => s + i.price * i.qty, 0);
-  $('#s1').textContent = fmt(sub); $('#s2').textContent = fmt(z.delivery_fee_yer); $('#s3').textContent = fmt(sub + z.delivery_fee_yer);
+  $('#s1').textContent = fmt(sub);
+  if (!z) { $('#s2').textContent = '—'; $('#s3').textContent = '—'; $('#s4').textContent = 'التوصيل غير متاح لهذه المحافظة حاليًا'; btn.disabled = true; return; }
+  btn.disabled = false;
+  $('#s2').textContent = fmt(z.delivery_fee_yer); $('#s3').textContent = fmt(sub + z.delivery_fee_yer);
   $('#s4').textContent = z.minimum_order_yer > 0 ? 'الحد الأدنى للطلب في هذه المنطقة: ' + fmt(z.minimum_order_yer) : '';
 }
 async function placeOrder(btn) {
@@ -348,7 +381,7 @@ function rxOrder(id) {
 }
 
 // ---------- التوجيه والأحداث ----------
-const R = { '': catalog, cart, checkout, orders, rx, account };
+const R = { '': catalog, offers, cart, checkout, orders, rx, account };
 function route() {
   drawHead();
   const h = location.hash.replace(/^#\/?/, '');
@@ -358,7 +391,7 @@ function route() {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, c = ST.cart;
-  if (d.add) { const p = ST.prods.find(x => x.id === d.add); if (!p) return;
+  if (d.add) { const p = ST.prods.concat(ST.offs || []).find(x => x.id === d.add); if (!p) return;
     const cur = c[p.id] || { name: p.name_ar, price: price(p), qty: 0, max: avail(p) };
     cur.qty = Math.min(cur.qty + 1, avail(p)); cur.max = avail(p); c[p.id] = cur; saveCart(); toast('أُضيف إلى السلة'); }
   else if (d.inc) { if (c[d.inc].qty < c[d.inc].max) c[d.inc].qty++; saveCart(); cart(); }
@@ -387,7 +420,7 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'q') return;
   clearTimeout(qt); qt = setTimeout(async () => { ST.q = e.target.value.trim(); await loadProducts(true); drawList(); }, 350);
 });
-document.addEventListener('change', e => { if (e.target.id === 'addr' || e.target.id === 'zone') syncCheckout(); });
+document.addEventListener('change', e => { const id = e.target.id; if (id === 'addr' || id === 'g') fillZones(); if (id === 'addr' || id === 'g' || id === 'zone') syncCheckout(); });
 window.addEventListener('hashchange', route);
 
 (async function boot() {
