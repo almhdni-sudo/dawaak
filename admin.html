@@ -109,7 +109,7 @@ async function setStatus(b) {
 // ---------- المنتجات ----------
 async function products() {
   if (!ST.cats.length) { const { data } = await db.from('categories').select('id,name_ar').order('display_order'); ST.cats = data || []; }
-  $('#c').innerHTML = `<div class="row"><input id="q" placeholder="بحث بالاسم" value="${esc(ST.q)}" style="flex:1"><button data-act="add">+ منتج</button></div>
+  $('#c').innerHTML = `<div class="row"><input id="q" placeholder="بحث بالاسم" value="${esc(ST.q)}" style="flex:1"><button data-act="add">+ منتج</button><button class="sec" data-act="imp">استيراد ملف</button></div>
     <div id="af"></div><div id="l"><p class="mu c">جارٍ التحميل...</p></div>`;
   if (ST.showAdd) drawAdd();
   list();
@@ -215,6 +215,73 @@ async function saveZone() {
   ST.showZone = false; toast('تمت إضافة المنطقة'); zones();
 }
 
+// ---------- استيراد المنتجات من ملف ----------
+const lat = s => String(s ?? '').replace(/[٠-٩]/g, d => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 1776).trim();
+const COL = { name: ['الاسم', 'اسم المنتج', 'name'], price: ['السعر', 'price'], qty: ['الكمية', 'المخزون', 'qty', 'quantity'], cat: ['القسم', 'التصنيف', 'category'],
+  rx: ['وصفة', 'يحتاج وصفة', 'rx'], exp: ['الانتهاء', 'تاريخ الانتهاء', 'expiry'], bar: ['الباركود', 'barcode'], str: ['التركيز', 'strength'], form: ['الشكل', 'dosage'] };
+function drawImport() {
+  $('#af').innerHTML = `<div class="card"><b>استيراد منتجات من ملف</b>
+    <p class="mu">ملف Excel (.xlsx) أو CSV، والصف الأول عناوين الأعمدة: الاسم، السعر، الكمية، القسم، وصفة (نعم/لا)، الانتهاء (yyyy-mm-dd)، الباركود، التركيز، الشكل. المطلوب منها فقط: الاسم والسعر.</p>
+    <button class="sec" data-act="tpl">تحميل نموذج</button><input id="imf" type="file" accept=".csv,.xlsx,.xls"><div id="imr"></div></div>`;
+}
+function template() {
+  const t = '\uFEFFالاسم,السعر,الكمية,القسم,وصفة,الانتهاء,الباركود,التركيز,الشكل\nباراسيتامول 500 مجم,1500,100,الأدوية والعلاجات,لا,2027-12-31,6291000000001,500 مجم,أقراص\n';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = 'products-template.csv'; a.click();
+}
+function csvRows(t) {
+  const rows = []; let r = [], c = '', q = false; t = t.replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',' || ch === ';' || ch === '\t') { r.push(c); c = ''; }
+    else if (ch === '\n') { r.push(c); rows.push(r); r = []; c = ''; }
+    else if (ch !== '\r') c += ch;
+  }
+  if (c || r.length) { r.push(c); rows.push(r); }
+  return rows;
+}
+function loadXlsx() {
+  return window.XLSX ? Promise.resolve() : new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s);
+  });
+}
+async function parseImport(file) {
+  if (!file) return;
+  const box = $('#imr'); box.innerHTML = '<p class="mu">جارٍ القراءة...</p>';
+  let rows;
+  try {
+    if (/\.csv$/i.test(file.name)) rows = csvRows(await file.text());
+    else { await loadXlsx(); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false }); }
+  } catch { box.innerHTML = '<p class="mu">تعذر قراءة الملف</p>'; return; }
+  const h = (rows.shift() || []).map(x => lat(x).toLowerCase()), ix = {};
+  for (const k in COL) ix[k] = h.findIndex(x => COL[k].includes(x));
+  if (ix.name < 0 || ix.price < 0) { box.innerHTML = '<p class="mu">لم أجد عمودي "الاسم" و"السعر" في الصف الأول</p>'; return; }
+  const ok = [], bad = [], cell = (r, k) => ix[k] < 0 ? '' : lat(r[ix[k]]), raw = (r, k) => ix[k] < 0 ? '' : String(r[ix[k]] ?? '').trim();
+  rows.forEach((r, i) => {
+    if (r.every(x => !String(x).trim())) return;
+    const name = raw(r, 'name'), price = parseInt(cell(r, 'price').replace(/[^\d]/g, ''), 10), qs = cell(r, 'qty').replace(/[^\d]/g, ''), qty = qs === '' ? 0 : parseInt(qs, 10);
+    const cn = raw(r, 'cat'), cat = cn ? ST.cats.find(c => c.name_ar === cn) : null, e = cell(r, 'exp'), m = e && e.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+    const err = name.length < 2 ? 'الاسم ناقص' : !(price >= 0) ? 'السعر غير صحيح' : cn && !cat ? 'القسم غير موجود: ' + cn : e && !m ? 'تاريخ الانتهاء يجب أن يكون yyyy-mm-dd' : '';
+    if (err) return bad.push('سطر ' + (i + 2) + ': ' + err);
+    ok.push({ name, price, qty, category_id: cat ? cat.id : '', rx: ['نعم', 'yes', 'y', '1', 'true', 'صح'].includes(cell(r, 'rx').toLowerCase()),
+      expiry: m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : '', barcode: cell(r, 'bar'), strength: raw(r, 'str'), form: raw(r, 'form') });
+  });
+  ST.imp = ok;
+  box.innerHTML = `<p><b>${ok.length}</b> منتج صالح${bad.length ? '، و<b>' + bad.length + '</b> صف فيه خطأ:' : ''}</p>` + bad.slice(0, 8).map(x => `<div class="mu">${esc(x)}</div>`).join('') +
+    (ok.length ? `<button data-act="impgo" style="width:100%;margin-top:8px">استيراد ${ok.length} منتج</button>` : '');
+}
+async function runImport() {
+  const rows = ST.imp || [], box = $('#imr'); let ins = 0, skip = 0;
+  for (let i = 0; i < rows.length; i += 100) {
+    box.innerHTML = '<p class="mu">جارٍ الاستيراد... ' + Math.min(i + 100, rows.length) + ' / ' + rows.length + '</p>';
+    const { data, error } = await db.rpc('import_products', { p_rows: rows.slice(i, i + 100) });
+    if (error) { box.innerHTML = '<p class="mu">توقف الاستيراد: ' + esc(error.message) + '</p>'; return; }
+    ins += data.inserted; skip += data.skipped;
+  }
+  ST.imp = []; ST.showAdd = false; toast('تم استيراد ' + ins + ' منتج' + (skip ? '، وتخطّي ' + skip + ' مكرر (باركود موجود)' : '')); products();
+}
+
 // ---------- الأحداث ----------
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -228,6 +295,9 @@ document.addEventListener('click', async e => {
   else if (d.act === 'refresh') orders();
   else if (d.st) setStatus(b);
   else if (d.act === 'add') { ST.showAdd = !ST.showAdd; ST.showAdd ? drawAdd() : $('#af').innerHTML = ''; }
+  else if (d.act === 'imp') drawImport();
+  else if (d.act === 'tpl') template();
+  else if (d.act === 'impgo') { b.disabled = true; await runImport(); b.disabled = false; }
   else if (d.act === 'save') { b.disabled = true; await addProduct(); b.disabled = false; }
   else if (d.img) {
     const { data, error } = await db.storage.from('prescriptions').createSignedUrls(ST.rx[d.img].files, 600);
@@ -288,7 +358,7 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'q') return;
   clearTimeout(qt); qt = setTimeout(() => { ST.q = e.target.value.trim(); list(); }, 350);
 });
-document.addEventListener('change', e => { if (e.target.id === 'f') { ST.filter = e.target.value; orders(); } });
+document.addEventListener('change', e => { if (e.target.id === 'f') { ST.filter = e.target.value; orders(); } if (e.target.id === 'imf') parseImport(e.target.files[0]); });
 
 (async function boot() {
   if (!window.supabase) { V.innerHTML = '<p class="mu c">تعذر تحميل المكتبة، تحقق من الاتصال</p>'; return; }
